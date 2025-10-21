@@ -11,8 +11,37 @@ class NetworkBehavior(nn.Module):
 
     def __init__(self):
         super().__init__()
-        self.use_gpu=torch.cuda.device_count()>0
-        self.use_data_parallel=False
+        # ENHANCED GPU ACCELERATION: Use device management similar to Beat-Transformer
+        self.device = self._get_optimal_device()
+        self.use_gpu = self.device.type in ['cuda', 'mps']
+        self.use_data_parallel = False
+        print(f"🎵 Chord-CNN-LSTM using device: {self.device}")
+
+    def _get_optimal_device(self):
+        """Get the optimal device using the same hierarchy as Beat-Transformer"""
+        import torch
+        import os
+
+        # Environment detection
+        is_google_cloud_run = os.getenv('K_SERVICE') is not None
+        is_vercel = os.getenv('VERCEL') is not None
+        is_local = not is_google_cloud_run and not is_vercel
+
+        if is_local:
+            # Local development: prefer GPU acceleration
+            if torch.cuda.is_available():
+                print("🚀 CUDA GPU available for Chord-CNN-LSTM")
+                return torch.device('cuda')
+            elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+                print("🍎 MPS GPU available for Chord-CNN-LSTM")
+                return torch.device('mps')
+            else:
+                print("💻 Using CPU for Chord-CNN-LSTM (local)")
+                return torch.device('cpu')
+        else:
+            # Production: use CPU for stability
+            print("☁️  Using CPU for Chord-CNN-LSTM (production)")
+            return torch.device('cpu')
 
     def get_optimizer(self):
         return optim.Adam(self.parameters())
@@ -21,15 +50,16 @@ class NetworkBehavior(nn.Module):
         raise NotImplementedError()
 
     def init_settings(self, is_training):
-        if(self.use_gpu):
-            self.cuda()
-        else:
-            self.cpu()
+        # ENHANCED GPU ACCELERATION: Move model to optimal device
+        self.to(self.device)
+        print(f"🔥 Chord-CNN-LSTM model moved to {self.device}")
+
         if(is_training):
             self.train()
         else:
             self.eval()
-        if(self.use_data_parallel):
+        if(self.use_data_parallel and self.device.type == 'cuda'):
+            # Only use DataParallel with CUDA
             self.parallel_net=[nn.DataParallel(self)]
 
     def feed(self, *args):
@@ -65,7 +95,8 @@ class NetworkInterface:
         self.best_val_loss=np.inf
         self.best_epoch_dist=0
         if(os.path.exists(save_path)):
-            state_dict=torch.load(save_path,map_location='cuda' if self.net.use_gpu else 'cpu')
+            # ENHANCED GPU ACCELERATION: Load model to optimal device
+            state_dict=torch.load(save_path, map_location=self.net.device)
             # The following codes are for torch 4.0 compatibility
             # new_state_dict={}
             # for key in state_dict['net']:
@@ -82,7 +113,8 @@ class NetworkInterface:
                 pass
             self.finalized=True
         elif(load_checkpoint and os.path.exists(cp_save_path)):
-            state_dict=torch.load(cp_save_path,map_location='cuda' if self.net.use_gpu else 'cpu')
+            # ENHANCED GPU ACCELERATION: Load checkpoint to optimal device
+            state_dict=torch.load(cp_save_path, map_location=self.net.device)
             # The following codes are for torch 4.0 compatibility
             # new_state_dict={}
             # for key in state_dict['net']:
@@ -305,8 +337,10 @@ class NetworkInterface:
         self.net.init_settings(False)
         inputs=[torch.tensor(arg,dtype=torch.float if arg.dtype in [np.float16,np.float32,np.float64] else torch.long)
                 for arg in args]
+        # ENHANCED GPU ACCELERATION: Move inputs to optimal device
         if(self.net.use_gpu):
-            inputs=[input.cuda() for input in inputs]
+            inputs=[input.to(self.net.device) for input in inputs]
+            print(f"🔥 Chord-CNN-LSTM inference on {self.net.device}")
         with torch.no_grad():
             return self.net.inference(*inputs,**kwargs)
 
@@ -314,8 +348,9 @@ class NetworkInterface:
         self.net.init_settings(False)
         inputs=[torch.tensor(arg,dtype=torch.float if arg.dtype in [np.float16,np.float32,np.float64] else torch.long)
                 for arg in args]
+        # ENHANCED GPU ACCELERATION: Move inputs to optimal device
         if(self.net.use_gpu):
-            inputs=[input.cuda() for input in inputs]
+            inputs=[input.to(self.net.device) for input in inputs]
         with torch.no_grad():
             return self.net.__class__.__dict__[function](self.net,*inputs,**kwargs)
 

@@ -8,7 +8,7 @@ import torch
 import numpy as np
 from complex_chord import Chord,ChordTypeLimit,shift_complex_chord_array_list,complex_chord_chop,enum_to_dict,\
     TriadTypes,SeventhTypes,NinthTypes,EleventhTypes,ThirteenthTypes,complex_chord_chop_list
-from train_eval_test_split import get_train_set_ids,get_test_set_ids,get_val_set_ids
+# Removed train_eval_test_split import - not needed for inference
 
 SHIFT_LOW=-5
 SHIFT_HIGH=6
@@ -27,9 +27,12 @@ chord_limit=ChordTypeLimit(
 
 class ReweightedLoss(nn.Module):
 
-    def __init__(self,counter,power=1.0,max_clip=10.0,gpu=False,triad_only=False):
+    def __init__(self,counter,power=1.0,max_clip=10.0,gpu=False,triad_only=False,device=None):
         super(ReweightedLoss, self).__init__()
         self.weight=[None]*6
+        # ENHANCED GPU ACCELERATION: Support device-aware tensor operations
+        self.device = device if device is not None else (torch.device('cuda') if gpu else torch.device('cpu'))
+
         for i in range(6):
             if(i==0 or i==1):
                 self.weight[i]=torch.tensor([counter[i][(j+11)//12] for j in range(len(counter[i])*12-11)],dtype=torch.float32)
@@ -37,8 +40,9 @@ class ReweightedLoss(nn.Module):
                 self.weight[i]=torch.tensor(counter[i],dtype=torch.float32)
             self.weight[i]=torch.pow(self.weight[i].max()/self.weight[i],power)
             self.weight[i][self.weight[i]>max_clip]=max_clip
-            if(gpu==True):
-                self.weight[i]=self.weight[i].cuda()
+            if(gpu==True or device is not None):
+                # FIXED: Use device-aware tensor operations instead of hardcoded .cuda()
+                self.weight[i]=self.weight[i].to(self.device)
         self.triad_only=triad_only
 
 
@@ -143,13 +147,15 @@ class ChordNet(NetworkBehavior):
 
         #self.loss_calc=FocalLoss(gamma=2.0)
         if(cross_subpart_counter is not None):
-            self.loss_reweight=ReweightedLoss(cross_subpart_counter,power=1.0,max_clip=1.0,gpu=self.use_gpu,triad_only=triad_only)
+            # ENHANCED GPU ACCELERATION: Pass device information to ReweightedLoss
+            self.loss_reweight=ReweightedLoss(cross_subpart_counter,power=1.0,max_clip=1.0,gpu=self.use_gpu,triad_only=triad_only,device=self.device)
     def init_hidden(self,batch_size,hidden_dim):
         c_0=torch.zeros(2,batch_size,hidden_dim//2)
         h_0=torch.zeros(2,batch_size,hidden_dim//2)
         if(self.use_gpu):
-            c_0=c_0.cuda()
-            h_0=h_0.cuda()
+            # FIXED: Use device-aware tensor operations instead of hardcoded .cuda()
+            c_0=c_0.to(self.device)
+            h_0=h_0.to(self.device)
         return (c_0,h_0)
 
     def forward(self, x):
@@ -200,13 +206,15 @@ class ChordNetCNN(NetworkBehavior):
 
         #self.loss_calc=FocalLoss(gamma=2.0)
         if(cross_subpart_counter is not None):
-            self.loss_reweight=ReweightedLoss(cross_subpart_counter,power=1.0,max_clip=1.0,gpu=self.use_gpu)
+            # ENHANCED GPU ACCELERATION: Pass device information to ReweightedLoss
+            self.loss_reweight=ReweightedLoss(cross_subpart_counter,power=1.0,max_clip=1.0,gpu=self.use_gpu,device=self.device)
     def init_hidden(self,batch_size,hidden_dim):
         c_0=torch.zeros(2,batch_size,hidden_dim//2)
         h_0=torch.zeros(2,batch_size,hidden_dim//2)
         if(self.use_gpu):
-            c_0=c_0.cuda()
-            h_0=h_0.cuda()
+            # FIXED: Use device-aware tensor operations instead of hardcoded .cuda()
+            c_0=c_0.to(self.device)
+            h_0=h_0.to(self.device)
         return (c_0,h_0)
 
     def forward(self, x):
@@ -276,8 +284,10 @@ if __name__ == '__main__':
         f=open('data/cross_subpart_weight%d.pkl'%slice_id,'rb')
         cross_subpart_counter=pickle.load(f)
         f.close()
-        train_indices=get_train_set_ids(slice_id)
-        val_indices=get_val_set_ids(slice_id)
+        # Note: train_eval_test_split functions removed for production inference
+        # For training, you would need to restore the original train_eval_test_split.py
+        train_indices=np.arange(song_count)  # Fallback for inference-only deployment
+        val_indices=np.arange(0,1)  # Fallback for inference-only deployment
     else:
         train_indices=np.arange(song_count)
         val_indices=np.arange(0,1) # fake validation here

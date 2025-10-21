@@ -1,5 +1,9 @@
 import numpy as np
+import os
 from complex_chord import shift_complex_chord_array,Chord,NUM_TO_ABS_SCALE
+
+# Debug flag for verbose logging
+DEBUG = os.getenv('FLASK_ENV') == 'development' or os.getenv('DEBUG', 'false').lower() == 'true'
 
 
 class XHMMDecoder():
@@ -14,7 +18,8 @@ class XHMMDecoder():
         self.use_7=use_7
         self.use_extended=use_extended
         self.__init_known_chord_names(template_file)
-        print(f"XHMMDecoder initialized with diff_trans_penalty={diff_trans_penalty}, beat_trans_penalty={beat_trans_penalty}")
+        if DEBUG:
+            print(f"XHMMDecoder initialized with diff_trans_penalty={diff_trans_penalty}, beat_trans_penalty={beat_trans_penalty}")
 
     def __init_known_chord_names(self,template_file):
         known_chord_array_pool={}
@@ -50,40 +55,45 @@ class XHMMDecoder():
         self.known_triad_bass=[(0,-1)]+list(known_triad_bass)
 
     def get_chord_tag_obs(self,prob_list,triad_restriction=None):
-        print("XHMMDecoder.get_chord_tag_obs called")
+        if DEBUG:
+            print("XHMMDecoder.get_chord_tag_obs called")
 
         suffix_probs=[None]*4
         (prob_triad,prob_bass,suffix_probs[0],suffix_probs[1],suffix_probs[2],suffix_probs[3])=prob_list
 
         # Debug: Print probability shapes
-        print(f"  prob_triad shape: {prob_triad.shape}")
-        print(f"  prob_bass shape: {prob_bass.shape}")
-        for i, prob in enumerate(suffix_probs):
-            if prob is not None:
-                print(f"  suffix_probs[{i}] shape: {prob.shape}")
-            else:
-                print(f"  suffix_probs[{i}] is None")
+        if DEBUG:
+            print(f"  prob_triad shape: {prob_triad.shape}")
+            print(f"  prob_bass shape: {prob_bass.shape}")
+            for i, prob in enumerate(suffix_probs):
+                if prob is not None:
+                    print(f"  suffix_probs[{i}] shape: {prob.shape}")
+                else:
+                    print(f"  suffix_probs[{i}] is None")
 
         n_frame=prob_triad.shape[0]
-        print(f"  n_frame: {n_frame}")
+        if DEBUG:
+            print(f"  n_frame: {n_frame}")
 
         # Bias against "N" chord by reducing its probability
-        print("  Applying bias against 'N' chord (index 0)")
+        if DEBUG:
+            print("  Applying bias against 'N' chord (index 0)")
         prob_triad_biased = prob_triad.copy()
         prob_triad_biased[:, 0] *= 0.5  # Reduce "N" chord probability by half
 
         # Debug: Print first frame probabilities
-        print(f"  First frame triad probabilities (top 5) BEFORE bias:")
-        top_indices = np.argsort(prob_triad[0])[-5:][::-1]
-        for idx in top_indices:
-            print(f"    Index {idx}: {prob_triad[0][idx]:.6f}")
-        print(f"    'N' chord (index 0) probability: {prob_triad[0][0]:.6f}")
+        if DEBUG:
+            print(f"  First frame triad probabilities (top 5) BEFORE bias:")
+            top_indices = np.argsort(prob_triad[0])[-5:][::-1]
+            for idx in top_indices:
+                print(f"    Index {idx}: {prob_triad[0][idx]:.6f}")
+            print(f"    'N' chord (index 0) probability: {prob_triad[0][0]:.6f}")
 
-        print(f"  First frame triad probabilities (top 5) AFTER bias:")
-        top_indices = np.argsort(prob_triad_biased[0])[-5:][::-1]
-        for idx in top_indices:
-            print(f"    Index {idx}: {prob_triad_biased[0][idx]:.6f}")
-        print(f"    'N' chord (index 0) probability: {prob_triad_biased[0][0]:.6f}")
+            print(f"  First frame triad probabilities (top 5) AFTER bias:")
+            top_indices = np.argsort(prob_triad_biased[0])[-5:][::-1]
+            for idx in top_indices:
+                print(f"    Index {idx}: {prob_triad_biased[0][idx]:.6f}")
+            print(f"    'N' chord (index 0) probability: {prob_triad_biased[0][0]:.6f}")
 
         # Use the biased probabilities
         prob_triad = prob_triad_biased
@@ -92,10 +102,11 @@ class XHMMDecoder():
         result_array=[]
 
         # Debug: Print known_chord_array info
-        print(f"  known_chord_array length: {len(self.known_chord_array)}")
-        print(f"  First few known_chord_array entries:")
-        for i, (array, name) in enumerate(self.known_chord_array[:5]):
-            print(f"    {i}: {array} -> {name}")
+        if DEBUG:
+            print(f"  known_chord_array length: {len(self.known_chord_array)}")
+            print(f"  First few known_chord_array entries:")
+            for i, (array, name) in enumerate(self.known_chord_array[:5]):
+                print(f"    {i}: {array} -> {name}")
 
         for (array,name) in self.known_chord_array:
             is_in_range=True
@@ -108,34 +119,40 @@ class XHMMDecoder():
                 result_names.append(name)
                 result_array.append(list(array))
 
-        print(f"  result_names length: {len(result_names)}")
-        print(f"  First few result_names: {result_names[:5]}")
+        if DEBUG:
+            print(f"  result_names length: {len(result_names)}")
+            print(f"  First few result_names: {result_names[:5]}")
 
         result_array=np.array(result_array,dtype=np.int32)
         result_array[:,1]+=1 # bass adjust
 
         # Debug: Print result_array info
-        print(f"  result_array shape: {result_array.shape}")
-        print(f"  First few result_array entries:")
-        for i in range(min(5, result_array.shape[0])):
-            print(f"    {i}: {result_array[i]}")
+        if DEBUG:
+            print(f"  result_array shape: {result_array.shape}")
+            print(f"  First few result_array entries:")
+            for i in range(min(5, result_array.shape[0])):
+                print(f"    {i}: {result_array[i]}")
 
         result_logprob=np.log(prob_triad[:,result_array[:,0]])
 
         # Debug: Print result_logprob info
-        print(f"  Initial result_logprob shape: {result_logprob.shape}")
+        if DEBUG:
+            print(f"  Initial result_logprob shape: {result_logprob.shape}")
 
         bass_collect=result_array[:,1]>=0
-        print(f"  bass_collect sum: {np.sum(bass_collect)}")
+        if DEBUG:
+            print(f"  bass_collect sum: {np.sum(bass_collect)}")
 
         if(self.use_bass):
             result_logprob[:,bass_collect]+=np.log(prob_bass[:,result_array[bass_collect,1]])
-            print(f"  Added bass probabilities")
+            if DEBUG:
+                print(f"  Added bass probabilities")
 
         for i in range(4):
             if((i==0 and self.use_7) or (i>0 and self.use_extended)):
                 suffix_collect=result_array[:,i+2]>=0
-                print(f"  suffix_collect[{i}] sum: {np.sum(suffix_collect)}")
+                if DEBUG:
+                    print(f"  suffix_collect[{i}] sum: {np.sum(suffix_collect)}")
 
                 if np.sum(suffix_collect) > 0:
                     roots=(result_array[:,0]-1)%12
@@ -145,21 +162,24 @@ class XHMMDecoder():
                     else:
                         result_logprob[:,suffix_collect]+=\
                             np.log(suffix_probs[i][:,result_array[suffix_collect,i+2]])
-                    print(f"  Added suffix[{i}] probabilities")
+                    if DEBUG:
+                        print(f"  Added suffix[{i}] probabilities")
 
         if(triad_restriction is not None):
-            print(f"  Applying triad_restriction")
+            if DEBUG:
+                print(f"  Applying triad_restriction")
             triad_restriction=np.array(triad_restriction)
             result_logprob[result_array[None,:,0]!=triad_restriction[:,0,None]]=-np.inf
             result_logprob[result_array[None,:,1]!=triad_restriction[:,1,None]]=-np.inf
 
         # Debug: Print final result_logprob info
-        print(f"  Final result_logprob shape: {result_logprob.shape}")
-        print(f"  First frame result_logprob (top 5):")
-        top_indices = np.argsort(result_logprob[0])[-5:][::-1]
-        for i, idx in enumerate(top_indices):
-            if i < len(result_names):
-                print(f"    Index {idx} ({result_names[idx]}): {result_logprob[0][idx]:.6f}")
+        if DEBUG:
+            print(f"  Final result_logprob shape: {result_logprob.shape}")
+            print(f"  First frame result_logprob (top 5):")
+            top_indices = np.argsort(result_logprob[0])[-5:][::-1]
+            for i, idx in enumerate(top_indices):
+                if i < len(result_names):
+                    print(f"    Index {idx} ({result_names[idx]}): {result_logprob[0][idx]:.6f}")
 
         return result_names,result_logprob
 
@@ -185,19 +205,22 @@ class XHMMDecoder():
         return result_array,result_logprob
 
     def decode(self,prob_list,beat_arr,triad_restriction=None):
-        print("XHMMDecoder.decode called")
-        print(f"  triad_restriction: {triad_restriction is not None}")
+        if DEBUG:
+            print("XHMMDecoder.decode called")
+            print(f"  triad_restriction: {triad_restriction is not None}")
 
         result_names,result_logprob=self.get_chord_tag_obs(prob_list,triad_restriction)
 
         # Debug: Print result_names and result_logprob
-        print(f"  result_names length: {len(result_names)}")
-        print(f"  First few result_names: {result_names[:5]}")
-        print(f"  result_logprob shape: {result_logprob.shape}")
+        if DEBUG:
+            print(f"  result_names length: {len(result_names)}")
+            print(f"  First few result_names: {result_names[:5]}")
+            print(f"  result_logprob shape: {result_logprob.shape}")
 
         n_frame=result_logprob.shape[0]
         n_chord=result_logprob.shape[1]
-        print(f"  n_frame: {n_frame}, n_chord: {n_chord}")
+        if DEBUG:
+            print(f"  n_frame: {n_frame}, n_chord: {n_chord}")
 
         dp=np.zeros_like(result_logprob)
         dp[0,1:]-=np.inf
@@ -208,11 +231,12 @@ class XHMMDecoder():
         pre[0,:]=-1
 
         # Debug: Print initial dp state
-        print(f"  Initial dp_max_at[0]: {dp_max_at[0]} (chord: {result_names[dp_max_at[0]]})")
-        print(f"  Top 5 initial dp values:")
-        top_indices = np.argsort(dp[0])[-5:][::-1]
-        for idx in top_indices:
-            print(f"    Index {idx} ({result_names[idx]}): {dp[0][idx]:.6f}")
+        if DEBUG:
+            print(f"  Initial dp_max_at[0]: {dp_max_at[0]} (chord: {result_names[dp_max_at[0]]})")
+            print(f"  Top 5 initial dp values:")
+            top_indices = np.argsort(dp[0])[-5:][::-1]
+            for idx in top_indices:
+                print(f"    Index {idx} ({result_names[idx]}): {dp[0][idx]:.6f}")
 
         for t in range(1,n_frame):
             same_trans=dp[t-1,:]
@@ -229,7 +253,7 @@ class XHMMDecoder():
             dp_max_at[t]=np.argmax(dp[t,:])
 
             # Debug: Print dp state every 100 frames
-            if t % 100 == 0:
+            if DEBUG and t % 100 == 0:
                 print(f"  Frame {t}: dp_max_at[{t}]: {dp_max_at[t]} (chord: {result_names[dp_max_at[t]]})")
 
         decode_ids=[None]*n_frame
@@ -238,23 +262,25 @@ class XHMMDecoder():
             decode_ids[t]=pre[t+1,decode_ids[t+1]]
 
         # Debug: Print decode_ids
-        print(f"  Final decode_ids (first few): {decode_ids[:10]}")
-        print(f"  Unique decode_ids: {np.unique(decode_ids)}")
+        if DEBUG:
+            print(f"  Final decode_ids (first few): {decode_ids[:10]}")
+            print(f"  Unique decode_ids: {np.unique(decode_ids)}")
 
         # Convert decode_ids to chord names
         result = [result_names[i] for i in decode_ids]
 
         # Debug: Count chord types in result
-        chord_counts = {}
-        for chord in result:
-            if chord in chord_counts:
-                chord_counts[chord] += 1
-            else:
-                chord_counts[chord] = 1
+        if DEBUG:
+            chord_counts = {}
+            for chord in result:
+                if chord in chord_counts:
+                    chord_counts[chord] += 1
+                else:
+                    chord_counts[chord] = 1
 
-        print("Chord counts in decode result:")
-        for chord, count in chord_counts.items():
-            print(f"  {chord}: {count}")
+            print("Chord counts in decode result:")
+            for chord, count in chord_counts.items():
+                print(f"  {chord}: {count}")
 
         return result
 
@@ -309,52 +335,59 @@ class XHMMDecoder():
         return beat_arr
 
     def decode_to_chordlab(self,entry,prob_list,use_layer_decode,use_beats=False,use_downbeats=False):
-        print("XHMMDecoder.decode_to_chordlab called")
-        print(f"  use_layer_decode: {use_layer_decode}")
-        print(f"  use_beats: {use_beats}")
-        print(f"  use_downbeats: {use_downbeats}")
+        if DEBUG:
+            print("XHMMDecoder.decode_to_chordlab called")
+            print(f"  use_layer_decode: {use_layer_decode}")
+            print(f"  use_beats: {use_beats}")
+            print(f"  use_downbeats: {use_downbeats}")
 
         # Debug: Check prob_list shapes
-        print("Probability list shapes:")
-        for i, prob in enumerate(prob_list):
-            if prob is not None:
-                print(f"  prob_list[{i}] shape: {prob.shape}")
-                if i == 0:  # Triad probabilities
-                    # Print top 5 triad probabilities for the first frame
-                    top_indices = np.argsort(prob[0])[-5:][::-1]
-                    print(f"  Top 5 triad probabilities (first frame):")
-                    for idx in top_indices:
-                        print(f"    Index {idx}: {prob[0][idx]:.6f}")
-                    # Check if "N" chord (index 0) has high probability
-                    print(f"    'N' chord (index 0) probability: {prob[0][0]:.6f}")
-            else:
-                print(f"  prob_list[{i}] is None")
+        if DEBUG:
+            print("Probability list shapes:")
+            for i, prob in enumerate(prob_list):
+                if prob is not None:
+                    print(f"  prob_list[{i}] shape: {prob.shape}")
+                    if i == 0:  # Triad probabilities
+                        # Print top 5 triad probabilities for the first frame
+                        top_indices = np.argsort(prob[0])[-5:][::-1]
+                        print(f"  Top 5 triad probabilities (first frame):")
+                        for idx in top_indices:
+                            print(f"    Index {idx}: {prob[0][idx]:.6f}")
+                        # Check if "N" chord (index 0) has high probability
+                        print(f"    'N' chord (index 0) probability: {prob[0][0]:.6f}")
+                else:
+                    print(f"  prob_list[{i}] is None")
 
         beat_arr=self.__get_beat_arr(entry,prob_list[0].shape[0],use_beats=use_beats,use_downbeats=use_downbeats)
-        print(f"Beat array shape: {beat_arr.shape}, unique values: {np.unique(beat_arr)}")
+        if DEBUG:
+            print(f"Beat array shape: {beat_arr.shape}, unique values: {np.unique(beat_arr)}")
 
         delta_time=entry.prop.hop_length/entry.prop.sr
-        print(f"Delta time: {delta_time}")
+        if DEBUG:
+            print(f"Delta time: {delta_time}")
 
-        print("Calling decoder...")
+        if DEBUG:
+            print("Calling decoder...")
         decode_tags=self.decode(prob_list,beat_arr) if not use_layer_decode else self.layer_decode(prob_list,beat_arr)
 
         # Debug: Print first few decode tags
-        print("First few decode tags:")
-        for i, tag in enumerate(decode_tags[:10]):
-            print(f"  Tag {i}: {tag}")
+        if DEBUG:
+            print("First few decode tags:")
+            for i, tag in enumerate(decode_tags[:10]):
+                print(f"  Tag {i}: {tag}")
 
         # Count chord types
-        chord_counts = {}
-        for tag in decode_tags:
-            if tag in chord_counts:
-                chord_counts[tag] += 1
-            else:
-                chord_counts[tag] = 1
+        if DEBUG:
+            chord_counts = {}
+            for tag in decode_tags:
+                if tag in chord_counts:
+                    chord_counts[tag] += 1
+                else:
+                    chord_counts[tag] = 1
 
-        print("Chord counts:")
-        for chord, count in chord_counts.items():
-            print(f"  {chord}: {count}")
+            print("Chord counts:")
+            for chord, count in chord_counts.items():
+                print(f"  {chord}: {count}")
 
         result=[]
         last_frame=0
@@ -363,6 +396,7 @@ class XHMMDecoder():
         # If all tags are "N", just return the original result without modification
         all_n = all(tag == "N" for tag in decode_tags)
         if all_n:
+            # Keep warning unconditional for production debugging
             print("Warning: All chord tags are 'N'. Returning original model output.")
             # Just return the original result with a single "N" chord
             result.append([0.0, n_frame * delta_time, "N"])
@@ -375,9 +409,10 @@ class XHMMDecoder():
                 last_frame=i+1
 
         # Debug: Print result
-        print("Final chord sequence (first few entries):")
-        for i, chord in enumerate(result[:5]):
-            print(f"  Chord {i}: {chord}")
+        if DEBUG:
+            print("Final chord sequence (first few entries):")
+            for i, chord in enumerate(result[:5]):
+                print(f"  Chord {i}: {chord}")
 
         return result
 
